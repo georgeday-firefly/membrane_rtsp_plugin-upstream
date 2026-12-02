@@ -149,4 +149,27 @@ defmodule Membrane.RTSP.DecapsulatorTest do
       Pipeline.terminate(pipeline)
     end
   end
+
+  describe "RTSP Decapsulator keeps rtp packets in order" do
+    test "when an RTSP response ends the tcp segment" do
+      rtp_packets = [<<1, 1, 1>>, <<2, 2, 2>>, <<3, 3, 3>>]
+      response = "RTSP/1.0 200 OK\r\nCSeq: 5\r\n\r\n"
+      segment = Enum.join(encapsulate_rtp_packets(rtp_packets)) <> response
+
+      pipeline =
+        Pipeline.start_link_supervised!(
+          spec:
+            child(:source, %Source{output: [segment]})
+            |> child(:decapsulator, %Decapsulator{rtsp_session: self()})
+            |> child(:sink, Sink)
+        )
+
+      Enum.each(rtp_packets, fn packet ->
+        assert_sink_buffer(pipeline, :sink, %Membrane.Buffer{payload: payload})
+        assert payload == packet
+      end)
+
+      Pipeline.terminate(pipeline)
+    end
+  end
 end
